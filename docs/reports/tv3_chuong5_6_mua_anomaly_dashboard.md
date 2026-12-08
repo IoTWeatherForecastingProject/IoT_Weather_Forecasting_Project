@@ -177,11 +177,30 @@ Kết quả kiểm định:
 
 | Horizon | Số mẫu test | Số mẫu mưa | Brier mô hình | Brier climatology | BSS | ROC-AUC | PR-AUC |
 |---|---|---|---|---|---|---|---|
-| +10 phút (NEA, trạm giữ riêng) | [cần bổ sung] | [cần bổ sung] | [cần bổ sung] | [cần bổ sung] | [cần bổ sung] | [cần bổ sung] | [cần bổ sung] |
-| +30 phút (VVTS) | [cần bổ sung] | [cần bổ sung] | [cần bổ sung] | [cần bổ sung] | [cần bổ sung] | [cần bổ sung] | [cần bổ sung] |
-| +60 phút (VVTS) | [cần bổ sung] | [cần bổ sung] | [cần bổ sung] | [cần bổ sung] | [cần bổ sung] | [cần bổ sung] | [cần bổ sung] |
+| +10 phút (NEA, trạm giữ riêng) | 5.022 | 158 | 0,0286 | 0,0306 | 0,065 | 0,743 | 0,192 |
+| +30 phút (VVTS) | 14.337 | 1.102 | 0,0533 | 0,0710 | 0,249 | 0,862 | 0,472 |
+| +60 phút (VVTS) | 14.309 | 1.477 | 0,0709 | 0,0926 | 0,235 | 0,850 | 0,485 |
 
-> File JSON kết quả (`station_short_validation.json` và báo cáo VVTS) không được commit vì nằm trong `ai_engine/data/raw/` (gitignore). Cần chạy lại theo lệnh trong [`ai_engine/README.md`](../../ai_engine/README.md) để điền bảng trên.
+*Bảng 5.1: Kết quả kiểm định các mô hình mưa đang triển khai. BSS tính so với climatology.*
+
+So sánh với các phương án đối chiếu khác:
+
+| Horizon | Brier persistence | Brier mô hình khi đang khô | Brier climatology khi đang khô | MAE nhiệt độ mô hình (°C) | MAE nhiệt độ giữ nguyên (°C) |
+|---|---|---|---|---|---|
+| +10 phút (NEA) | không tính | 0,0278 (4.939 mẫu) | 0,0293 | 0,156 | 0,160 |
+| +30 phút (VVTS) | 0,0503 | 0,0301 (13.236 mẫu) | 0,0265 | 0,428 | 0,434 |
+| +60 phút (VVTS) | 0,0678 | 0,0499 (13.198 mẫu) | 0,0481 | 0,568 | 0,731 |
+
+*Bảng 5.2: So sánh với persistence, với climatology khi đang khô, và sai số nhiệt độ.*
+
+Nhận xét:
+
+- Cả ba mô hình đều có Brier thấp hơn climatology (BSS > 0) nên đạt điều kiện lưu. Mô hình +10 phút chỉ hơn climatology một chút (BSS 0,065), vì mưa chỉ chiếm khoảng 3% số mẫu test.
+- Mô hình +10 phút vẫn hơn climatology khi chỉ xét các mốc đang khô, tức là có báo được một phần lúc bắt đầu mưa.
+- Mô hình +30/+60 phút có ROC-AUC cao hơn persistence (0,862 so với 0,823 và 0,850 so với 0,762), nhưng Brier cao hơn persistence. Persistence ở đây dùng mã mưa hiện tại trong bản tin METAR, là thông tin trạm IoT không gửi lên. Khi chỉ xét các mốc đang khô, mô hình lại kém climatology. Phần lớn kỹ năng của mô hình đến từ việc nhận ra trời **đang** mưa qua độ ẩm, chưa báo trước được lúc bắt đầu mưa.
+- Để so sánh, biến thể dùng toàn bộ bản tin METAR (`vvts_forecast.joblib`, có mã mưa hiện tại và QNH) đạt Brier 0,0400 ở +30 phút và 0,0568 ở +60 phút, tốt hơn cả persistence lẫn climatology khi đang khô. Biến thể này không chạy được tại trạm vì trạm không có các đầu vào đó.
+
+Số liệu được chạy lại ngày 08/12/2026 theo lệnh trong [`ai_engine/README.md`](../../ai_engine/README.md), không ghi đè artifact. Mô hình huấn luyện lại cho xác suất trùng khớp với artifact đang triển khai (sai khác 0 trên 200 mẫu thử), nên số liệu trên đúng là của mô hình đang chạy. Dữ liệu là quan trắc công khai, tải về `ai_engine/data/raw/` (gitignore).
 
 Cần nêu rõ trong báo cáo: số liệu trên đo trên NEA và VVTS. Chất lượng tại trạm IoT được đo **tiến cứu** (prospective): backend lưu mỗi dự báo theo ô 5 phút, khi tới mốc thì so với số đo thật của trạm (`GET /api/weather/forecast/evaluation`), có thể loại các khoảng người vận hành thử cảm biến (thổi hơi, làm ướt tấm dò). Kết quả tiến cứu tại trạm: **[cần bổ sung khi trạm chạy lại đủ ngày]**.
 
@@ -294,7 +313,7 @@ Kết quả đối chuẩn trạm thật: **[cần bổ sung]** (chạy `bias_an
 ## 5.11. Hạn chế
 
 1. Chưa có kết quả kiểm định mô hình mưa trên chính trạm IoT. Mô hình huấn luyện trên dữ liệu Singapore và sân bay Tân Sơn Nhất, nên có độ lệch miền dữ liệu (DHT11 có độ phân giải 1 %RH và 1 °C, khác thiết bị chuẩn).
-2. Với mô hình +30/+60 phút dùng đầu vào trạm, điều kiện lưu chỉ so với climatology, chưa so với persistence và trường hợp bắt đầu mưa như mô hình +10 phút.
+2. Với mô hình +30/+60 phút dùng đầu vào trạm, điều kiện lưu chỉ so với climatology. Mục 5.7 cho thấy mô hình này kém persistence về Brier và kém climatology khi trời đang khô, tức là chưa báo trước được lúc bắt đầu mưa. Hướng cải thiện là thêm tín hiệu mưa hiện tại từ tấm dò mưa của trạm làm đầu vào.
 3. Bộ phát hiện giá trị kẹt dùng dung sai 0. DHT11 trả số nguyên và firmware có lọc trung bình trượt, nên độ ẩm hoặc nhiệt độ có thể đứng yên hợp lệ 30 phút vào ban đêm. Cần kiểm tra tỷ lệ cảnh báo giả trên dữ liệu trạm thật và tăng `frozen_window_minutes` nếu cần.
 4. Firmware hiện dùng ngõ ra DO của tấm dò mưa (`rain_raw = null`), nên các đặc trưng `rain_raw*` không dùng được.
 5. Các ngưỡng anomaly được chọn theo hiểu biết vật lý, chưa được tinh chỉnh trên dữ liệu thật.
