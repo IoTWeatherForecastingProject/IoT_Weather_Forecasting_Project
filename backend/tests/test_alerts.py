@@ -3,7 +3,6 @@ import json
 from types import SimpleNamespace
 from unittest.mock import Mock
 
-import httpx
 import paho.mqtt.client as mqtt
 import pytest
 
@@ -21,18 +20,14 @@ def context(monkeypatch):
     monkeypatch.setattr(settings, "ALERT_COOLDOWN_SECONDS", 180)
     monkeypatch.setattr(settings, "ALERT_MQTT_ACK_TIMEOUT_SECONDS", 2)
     monkeypatch.setattr(settings, "MQTT_ALERT_TOPIC", "weather/{device_id}/alert")
-    monkeypatch.setattr(settings, "ENABLE_TELEGRAM_NOTIFICATIONS", False)
-    monkeypatch.setattr(settings, "TELEGRAM_BOT_TOKEN", "fake-test-token")
-    monkeypatch.setattr(settings, "TELEGRAM_CHAT_ID", "test-chat")
     info = Mock(rc=mqtt.MQTT_ERR_SUCCESS)
     info.is_published.return_value = True
     client = Mock()
     client.is_connected.return_value = True
     client.publish.return_value = info
-    audit, telegram = Mock(), Mock(return_value=True)
+    audit = Mock()
     monkeypatch.setattr(AlertService, "_log_alert_to_db", audit)
-    monkeypatch.setattr(AlertService, "_send_telegram_alert", telegram)
-    return SimpleNamespace(client=client, info=info, audit=audit, telegram=telegram, clock=clock)
+    return SimpleNamespace(client=client, info=info, audit=audit, clock=clock)
 
 
 def trigger(context, **overrides):
@@ -56,8 +51,6 @@ def test_acknowledged_alert_uses_correct_device_topic_payload_and_audit(context,
     assert payload["forecast_minutes"] == 30
     context.info.wait_for_publish.assert_called_once_with(timeout=2)
     assert context.audit.call_args.kwargs["mqtt_sent"] is True
-    assert context.audit.call_args.kwargs["telegram_sent"] is False
-    context.telegram.assert_not_called()
 
 
 @pytest.mark.parametrize("probability,threshold", [(0.69, 0.7), (float("nan"), 0.7),
@@ -113,52 +106,7 @@ def test_failed_delivery_is_audited_and_can_retry_without_waiting_for_cooldown(c
     assert trigger(context) is True
 
 
-def test_successful_telegram_does_not_prevent_failed_mqtt_retry(context, monkeypatch):
-    monkeypatch.setattr(settings, "ENABLE_TELEGRAM_NOTIFICATIONS", True)
-    context.client.is_connected.return_value = False
-    assert trigger(context) is True
-    assert context.audit.call_args.kwargs["mqtt_sent"] is False
-    context.client.is_connected.return_value = True
-    assert trigger(context) is True
-    context.telegram.assert_called_once()
-    context.client.publish.assert_called_once()
-
-
-def test_failed_telegram_retries_without_repeating_successful_mqtt(context, monkeypatch):
-    monkeypatch.setattr(settings, "ENABLE_TELEGRAM_NOTIFICATIONS", True)
-    context.telegram.side_effect = [False, True]
-    assert trigger(context) is True
-    assert trigger(context) is True
-    assert trigger(context) is False
-    context.client.publish.assert_called_once()
-    assert context.telegram.call_count == 2
-
-
 @pytest.mark.parametrize("device", ["", "bad/id", "bad+id", "bad#id"])
 def test_invalid_topic_device_is_not_published(context, device):
     assert trigger(context, device_id=device) is False
     context.client.publish.assert_not_called()
-
-
-@pytest.mark.parametrize("status,ok,expected", [(200, True, True), (200, False, False), (401, False, False)])
-def test_telegram_requires_successful_api_result(monkeypatch, status, ok, expected):
-    response = Mock(status_code=status)
-    response.json.return_value = {"ok": ok}
-    http = Mock()
-    http.__enter__ = Mock(return_value=http)
-    http.__exit__ = Mock(return_value=False)
-    http.post.return_value = response
-    monkeypatch.setattr(alert_service.httpx, "Client", Mock(return_value=http))
-    assert AlertService._send_telegram_alert("station01", 0.85, 30) is expected
-    body = http.post.call_args.kwargs["json"]
-    assert body["parse_mode"] == "Markdown"
-    assert "85.0%" in body["text"]
-    assert "đã tự động kích hoạt" not in body["text"]
-
-
-def test_telegram_network_error_does_not_expose_bot_url(monkeypatch, caplog):
-    monkeypatch.setattr(settings, "TELEGRAM_BOT_TOKEN", "private-test-token")
-    monkeypatch.setattr(alert_service.httpx, "Client", Mock(side_effect=httpx.ConnectError(
-        "https://api.telegram.org/botprivate-test-token/sendMessage")))
-    assert AlertService._send_telegram_alert("station01", 0.85, 30) is False
-    assert "private-test-token" not in caplog.text

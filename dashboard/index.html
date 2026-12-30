@@ -13,7 +13,7 @@
   <title>Thời tiết tại trạm | IoT Local Weather</title>
   <script src="https://cdn.tailwindcss.com"></script>
   <script src="https://cdn.jsdelivr.net/npm/apexcharts@3.54.1/dist/apexcharts.min.js"></script>
-  <link rel="stylesheet" href="css/style.css?v=forecast-evaluation-1">
+  <link rel="stylesheet" href="css/style.css?v=notifications-3">
 </head>
 <body>
   <svg class="icon-defs" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
@@ -62,12 +62,45 @@
       </details>
     </section>
     <div class="insight-grid">
-      <section class="rain-panel panel" aria-labelledby="rain-title"><div class="panel-heading"><span class="panel-icon"><svg><use href="#i-rain"/></svg></span><div><p class="eyebrow">THEO DÕI MƯA</p><h2 id="rain-title">Cảnh báo mưa</h2></div></div><p id="rain-outlook" class="rain-outlook">Đang chờ dự báo để đánh giá khả năng mưa.</p><div class="rain-stat"><strong id="rain-peak">--%</strong><span>Xác suất cao nhất<br>trong 60 phút</span></div><div class="rain-threshold"><div><label for="threshold-slider">Ngưỡng cảnh báo</label><strong id="threshold-val">--</strong></div><input type="range" min="40" max="95" value="70" step="5" id="threshold-slider"><p id="threshold-applied">Đang đọc ngưỡng từ server…</p><button id="btn-save-threshold" class="primary-button" type="button">LƯU NGƯỠNG CẢNH BÁO</button><span id="threshold-status" role="status" aria-live="polite"></span></div></section>
+<section class="rain-panel panel" aria-labelledby="rain-title"><div class="panel-heading"><span class="panel-icon"><svg><use href="#i-rain"/></svg></span><div><p class="eyebrow">THEO DÕI MƯA</p><h2 id="rain-title">Cảnh báo mưa</h2></div></div><p id="rain-outlook" class="rain-outlook">Đang chờ dự báo để đánh giá khả năng mưa.</p><div class="rain-stat"><strong id="rain-peak">--%</strong><span>Xác suất cao nhất<br>trong 60 phút</span></div><div class="rain-threshold"><div><label for="threshold-slider">Ngưỡng cảnh báo</label><strong id="threshold-val">--</strong></div><input type="range" min="40" max="95" value="70" step="5" id="threshold-slider"><p id="threshold-applied">Đang đọc ngưỡng từ server…</p><button id="btn-save-threshold" class="primary-button" type="button">LƯU NGƯỠNG CẢNH BÁO</button><span id="threshold-status" role="status" aria-live="polite"></span></div>
+        <details class="notification-panel">
+          <summary>Email và Telegram nhận cảnh báo</summary>
+          <form id="notification-access" class="notification-form">
+            <label for="notification-token">Mã quản lý thông báo</label>
+            <div>
+              <input id="notification-token" type="password" autocomplete="off" required>
+              <button type="submit">Mở cài đặt</button>
+            </div>
+          </form>
+          <div id="notification-config" hidden>
+            <p id="notification-channels"></p>
+            <ul id="notification-recipients" aria-label="Email nhận cảnh báo"></ul>
+            <form id="notification-add" class="notification-form">
+              <label for="notification-email">Email nhận cảnh báo</label>
+              <div>
+                <input id="notification-email" type="email" maxlength="254" placeholder="name@example.com" required>
+                <button type="submit">Thêm email</button>
+              </div>
+            </form>
+            <div class="notification-test">
+              <button id="notification-send-test" type="button">Gửi thử</button>
+              <span>Tin thử được gửi đến mọi email trong danh sách và Telegram đã cấu hình.</span>
+            </div>
+            <div class="notification-test">
+              <button id="notification-test-forecast" type="button">Gửi thử cảnh báo sắp mưa</button>
+              <button id="notification-test-wet" type="button">Gửi thử cảnh báo cảm biến ướt</button>
+            </div>
+            <p>Hai nút cảnh báo gửi mẫu qua email và Telegram, đồng thời kích còi thật tại trạm.</p>
+            <p id="notification-test-result" role="status"></p>
+          </div>
+          <p id="notification-status" role="status"></p>
+        </details>
+      </section>
       <section class="chart-panel panel" id="observations" aria-labelledby="chart-title"><div class="chart-header"><div><p class="eyebrow">DỮ LIỆU QUAN TRẮC</p><h2 id="chart-title">Diễn biến tại trạm</h2><p>2 giờ gần nhất · Trạm IoT và tham chiếu Open-Meteo</p></div><div class="chart-tabs" role="tablist" aria-label="Chỉ số biểu đồ" id="chart-tabs"><button type="button" data-var="temperature" class="chart-tab" role="tab">Nhiệt độ</button><button type="button" data-var="humidity" class="chart-tab" role="tab">Độ ẩm</button><button type="button" data-var="pressure" class="chart-tab" role="tab">Áp suất</button></div></div><div class="chart-toolbar"><p id="chart-navigation-help">Lăn chuột để phóng to. Giữ Space và kéo để di chuyển.</p><button id="chart-reset-view" type="button">Khung mặc định</button></div><div class="chart-stage"><div id="chart-loading" class="chart-loading">Đang tải lịch sử quan trắc…</div><div id="weather-chart" tabindex="0" role="region" aria-label="Biểu đồ thời tiết" aria-describedby="chart-navigation-help"></div></div><p id="chart-note" class="chart-note">Đang tải lịch sử…</p><div class="chart-legend"><span><i></i>Quan trắc IoT</span><span><i></i>Tham chiếu Open-Meteo</span></div></section>
     </div>
     <section id="station" class="station-section" aria-labelledby="station-title"><div class="section-head"><div><p class="eyebrow">CHUYÊN SÂU</p><h2 id="station-title">Trạm đo &amp; lịch sử</h2><p>Chi tiết cảm biến, đối chuẩn và sự kiện mưa.</p></div></div><div class="station-grid"><section class="panel detail-panel" aria-labelledby="health-title"><div class="detail-header"><h3 id="health-title">Tín hiệu từ trạm</h3><span id="health-badge" class="health-badge">CHƯA ĐÁNH GIÁ</span></div><p class="detail-subtitle">Các tín hiệu có thể kiểm tra qua số đo trạm gửi về.</p><ul id="health-list" class="detail-list"></ul><p id="health-note" class="detail-note">Đang kiểm tra…</p></section><section class="panel detail-panel" aria-labelledby="rain-history-title"><div class="detail-header"><h3 id="rain-history-title">Lịch sử mưa</h3><span class="detail-tag">7 NGÀY</span></div><p class="detail-subtitle">Nhóm theo ngày ghi nhận ướt, gồm hôm nay và 6 ngày trước (giờ Việt Nam).</p><p id="rain-history-note" class="detail-note">Đang tải lịch sử…</p><ul id="rain-history-list" class="detail-list history-list"></ul></section><section class="panel detail-panel reference-panel" aria-labelledby="reference-title"><div class="detail-header"><h3 id="reference-title">Đối chuẩn nhiệt độ</h3><span class="detail-tag">OPEN-METEO</span></div><p class="detail-subtitle">Chênh lệch giữa trạm IoT và dữ liệu tham chiếu gần nhất.</p><div class="reference-value" id="bias-temp" title="IoT trừ tham chiếu tại mốc gần nhất; N/A khi chưa có dữ liệu đối chuẩn">--</div><p class="detail-note">Chỉ hiển thị khi có dữ liệu tham chiếu phù hợp.</p></section></div></section>
   </main>
   <footer class="site-footer"><div class="shell footer-inner"><span>IoT Local Weather <span>/</span> Trạm đo thời tiết địa phương</span><span>Quan trắc IoT · Tham chiếu Open-Meteo</span></div></footer>
-  <script src="js/app.js?v=forecast-evaluation-1"></script>
+  <script src="js/app.js?v=notifications-3"></script>
 </body>
 </html>

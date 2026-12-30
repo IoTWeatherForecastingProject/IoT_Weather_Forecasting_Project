@@ -9,10 +9,13 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from app.config import settings
 from app.api.endpoints import router as weather_router
+from app.api.notification_endpoints import router as notification_router
 from app.schemas.weather import HealthCheckResponse
 from app.ingestion.mqtt_worker import MQTTIngestionWorker
 from app.db.session import check_db_connection
 from app.services.forecast_monitor import ForecastMonitor
+from app.services.notification_channels import enabled_channels
+from app.services.notifications import run_notifications
 from app.services.schema_migrations import apply_migrations
 from app.db import session as database_session
 
@@ -95,13 +98,19 @@ async def lifespan(app: FastAPI):
     app.state.mqtt_worker = mqtt_worker
     monitor = ForecastMonitor(mqtt_worker.client)
     task = asyncio.create_task(monitor.run()) if settings.ALERT_MONITOR_ENABLED else None
+    notification_stop = asyncio.Event()
+    notification_task = (asyncio.create_task(run_notifications(notification_stop))
+                         if any(enabled_channels().values()) else None)
     app.state.alert_monitor_task = task
     try:
         yield
     finally:
         monitor.stop()
+        notification_stop.set()
         if task is not None:
             await task
+        if notification_task is not None:
+            await notification_task
         logger.info("[SHUTDOWN] Dang dung MQTT Ingestion Worker...")
         mqtt_worker.stop()
         app.state.mqtt_worker = None
@@ -146,6 +155,7 @@ app.add_middleware(
 
 # Gắn Router API thời tiết
 app.include_router(weather_router)
+app.include_router(notification_router)
 
 
 @app.get(

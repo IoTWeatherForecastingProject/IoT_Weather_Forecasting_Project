@@ -12,6 +12,9 @@ function element() {
     const use = { href: "", setAttribute(_, value) { this.href = value; } };
     return {
         textContent: "", className: "", dataset: {}, style: {}, children: [],
+        listeners: {}, attributes: {},
+        addEventListener(name, callback) { this.listeners[name] = callback; },
+        setAttribute(name, value) { this.attributes[name] = value; },
         append(...children) { this.children.push(...children); },
         replaceChildren(...children) { this.children = children; },
         classList: {
@@ -79,4 +82,16 @@ assert.equal(byName("DHT11").dataset.level, "observed");
 assert.equal(byName("Cảm biến mưa").dataset.level, "observed");
 run(`renderHealth(null, "Không tải được");`);
 assert.equal(nodes.get("health-list").children.find((row) => row.children[0].children[0].textContent === "BMP280").dataset.level, "observed");
+
+run(`let removedEmail = null;
+renderNotificationRecipients([
+    {email:"default@example.com",is_default:true},
+    {email:"extra@example.com",is_default:false},
+], (email) => { removedEmail = email; });`);
+const [fixed, extra] = nodes.get("notification-recipients").children;
+assert.equal(fixed.children[1].textContent, "Mặc định");
+assert.equal(fixed.children[1].listeners.click, undefined);
+assert.equal(extra.children[1].attributes["aria-label"], "Xóa extra@example.com");
+extra.children[1].listeners.click();
+assert.equal(run("removedEmail"), "extra@example.com");
 console.log("Dashboard UI state checks passed");

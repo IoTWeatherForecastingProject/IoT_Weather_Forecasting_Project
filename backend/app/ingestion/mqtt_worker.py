@@ -2,6 +2,7 @@ import json
 import logging
 import hashlib
 from collections import OrderedDict
+from datetime import datetime, timezone
 from sqlalchemy.dialects.postgresql import insert
 from typing import Callable, Optional, Dict, Any
 
@@ -11,6 +12,8 @@ from app.config import settings
 from app.db.session import get_db_context
 from app.db.models import WeatherMeasurement
 from app.ingestion.validation import parse_telemetry
+from app.services.notifications import observe_rain
+from app.services.station_alert_tests import StationAlertTests
 
 logger = logging.getLogger("weather_backend.mqtt_worker")
 
@@ -38,6 +41,7 @@ class MQTTIngestionWorker:
 
     def __init__(self, broadcast_callback: Optional[Callable[[Dict[str, Any]], None]] = None):
         self.broadcast_callback = broadcast_callback
+        self.alert_tests = StationAlertTests(settings.NOTIFICATION_DEVICE_ID)
         self.client = mqtt.Client(
             client_id=settings.MQTT_CLIENT_ID,
             clean_session=True
@@ -68,6 +72,7 @@ class MQTTIngestionWorker:
         if rc == 0:
             logger.info("[MQTT WORKER] Ket noi MQTT Broker thanh cong! [%s]", status_msg)
             client.subscribe(settings.MQTT_DATA_TOPIC, qos=settings.MQTT_QOS)
+            client.subscribe(self.alert_tests.reply_topic, qos=1)
             logger.info("[MQTT WORKER] Da dang ky theo doi topic: '%s' (QoS %d)",
                         settings.MQTT_DATA_TOPIC, settings.MQTT_QOS)
         else:
@@ -94,6 +99,10 @@ class MQTTIngestionWorker:
             return None
 
     def _on_message(self, client, userdata, msg):
+        if msg.topic == self.alert_tests.reply_topic:
+            if not getattr(msg, "retain", False):
+                self.alert_tests.receive(msg.payload)
+            return
         clean_data = self._parse_and_validate_payload(msg.payload)
         if clean_data is None:
             return
@@ -110,6 +119,8 @@ class MQTTIngestionWorker:
                     index_elements=["message_key"]
                 ).returning(WeatherMeasurement.id)
                 inserted = db.execute(statement).scalar_one_or_none()
+                if inserted is not None and not getattr(msg, "retain", False):
+                    observe_rain(db, clean_data, datetime.now(timezone.utc))
             if inserted is None:
                 return
         except Exception:
