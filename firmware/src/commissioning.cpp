@@ -12,6 +12,7 @@
 #include "bmp_quality.h"
 #include "bmp280_sample.h"
 #include "forecast_buzzer.h"
+#include "rain_alert_test.h"
 #include "rain_relay.h"
 #if __has_include("weather_config.h")
 #include "weather_config.h"
@@ -40,6 +41,7 @@ constexpr bool publishWeatherEnabled = false;
 #endif
 station::RainRelay rainRelay;
 station::ForecastBuzzer forecastBuzzer;
+station::RainAlertTest alertTest;
 constexpr bool forecastAlertsEnabled = publishWeatherEnabled && actuationEnabled;
 bool relayOn = false;
 uint8_t bmpAddress = 0;
@@ -55,6 +57,9 @@ uint32_t forecastReceivedAt = 0;
 uint8_t forecastHorizon = 0, forecastPercent = 0;
 uint32_t lastSample = 0, lastRetry = 0, sequence = 0;
 char sampleTopic[128], statusTopic[128], commandTopic[128], replyTopic[128];
+char alertTestReplyTopic[128], lastAlertTestId[33] = {};
+const char *lastAlertTestResult = nullptr;
+bool alertTestVisible = false;
 char clientId[64];
 bool topicsReady = false;
 
@@ -120,7 +125,8 @@ void updateRelay() {
     const bool wet = digitalRead(rainPin) == LOW;
     const bool rainOn = rainRelay.update(wet, now);
     if (wet || rainOn) forecastBuzzer.cancel();
-    const bool next = rainOn || forecastBuzzer.buzzerOn(now);
+    if (wet || rainOn) alertTest.cancel();
+    const bool next = rainOn || forecastBuzzer.buzzerOn(now) || alertTest.buzzerOn(now);
     if (next == relayOn) return;
     relayOn = next;
     digitalWrite(relayPin, relayOn ? RELAY_ACTIVE_LEVEL : !RELAY_ACTIVE_LEVEL);
@@ -130,9 +136,11 @@ void updateIndicators() {
     const bool wet = digitalRead(rainPin) == LOW;
     const bool freshForecast = mqtt.connected() && forecastReceived &&
         millis() - forecastReceivedAt < forecastTimeout;
-    digitalWrite(rgbRedPin, wet ? HIGH : LOW);
-    digitalWrite(rgbBluePin, !wet && freshForecast && forecastThresholdReached ? HIGH : LOW);
-    digitalWrite(rgbGreenPin, !wet && freshForecast && !forecastThresholdReached ? HIGH : LOW);
+    const bool testing = alertTest.active(millis());
+    const bool red = wet || (testing && alertTest.wet());
+    digitalWrite(rgbRedPin, red ? HIGH : LOW);
+    digitalWrite(rgbBluePin, !red && (testing || (freshForecast && forecastThresholdReached)) ? HIGH : LOW);
+    digitalWrite(rgbGreenPin, !red && !testing && freshForecast && !forecastThresholdReached ? HIGH : LOW);
 }
 
 bool makeTopic(char *target, size_t size, const char *suffix) {
@@ -140,11 +148,60 @@ bool makeTopic(char *target, size_t size, const char *suffix) {
     return length > 0 && static_cast<size_t>(length) < size;
 }
 
-void receiveForecastAlert(const byte *payload, unsigned int length) {
+void showAlertTest(bool wet) {
+    if (!oledReady) return;
+    display.clearDisplay();
+    display.setTextColor(SH110X_WHITE);
+    display.setTextSize(2);
+    display.setCursor(5, 10);
+    display.print("ALERT TEST");
+    display.setTextSize(1);
+    display.setCursor(5, 40);
+    display.print(wet ? "RAIN SENSOR WET" : "RAIN FORECAST");
+    display.display();
+    alertTestVisible = true;
+}
+
+void receiveAlertTest(JsonVariantConst message) {
+    const char *id = message["request_id"] | "";
+    const char *kind = message["kind"] | "";
+    const bool wet = strcmp(kind, "rain_detected") == 0;
+    if (strlen(id) != 32 || strspn(id, "0123456789abcdef") != 32 ||
+        (!wet && strcmp(kind, "forecast") != 0)) return;
+
+    if (strcmp(id, lastAlertTestId) != 0) {
+        const uint32_t now = millis();
+        memcpy(lastAlertTestId, id, sizeof(lastAlertTestId));
+        if (digitalRead(rainPin) == LOW) lastAlertTestResult = "wet";
+        else if (relayOn || forecastBuzzer.active(now) || alertTest.active(now)) lastAlertTestResult = "busy";
+        else {
+            showAlertTest(wet);
+            alertTest.start(wet, millis());
+            updateRelay();
+            updateIndicators();
+            lastAlertTestResult = "started";
+        }
+    }
+
+    StaticJsonDocument<192> reply;
+    reply["device_id"] = STATION_DEVICE_ID;
+    reply["request_id"] = lastAlertTestId;
+    reply["result"] = lastAlertTestResult;
+    char buffer[192];
+    serializeJson(reply, buffer, sizeof(buffer));
+    mqtt.publish(alertTestReplyTopic, buffer, false);
+}
+
+void receiveAlert(const byte *payload, unsigned int length) {
     StaticJsonDocument<384> message;
     if (deserializeJson(message, payload, length)) return;
-    if (strcmp(message["type"] | "", "rain_warning") != 0 ||
-        strcmp(message["device_id"] | "", STATION_DEVICE_ID) != 0 ||
+    if (strcmp(message["device_id"] | "", STATION_DEVICE_ID) != 0) return;
+    const char *type = message["type"] | "";
+    if (strcmp(type, "rain_alert_test") == 0) {
+        receiveAlertTest(message.as<JsonVariantConst>());
+        return;
+    }
+    if (strcmp(type, "rain_warning") != 0 ||
         !message["action"]["buzzer"].is<bool>() ||
         !message["action"]["buzzer"].as<bool>()) return;
     if (relayOn || digitalRead(rainPin) == LOW) return;
@@ -175,7 +232,7 @@ void command(char *topic, byte *payload, unsigned int length) {
         return;
     }
     if (forecastAlertsEnabled && strcmp(topic, TOPIC_WEATHER_ALERT) == 0) {
-        receiveForecastAlert(payload, length);
+        receiveAlert(payload, length);
         return;
     }
     if (strcmp(topic, commandTopic) != 0) return;
@@ -335,7 +392,8 @@ void setup() {
     topicsReady = makeTopic(sampleTopic, sizeof(sampleTopic), "sample") &&
         makeTopic(statusTopic, sizeof(statusTopic), "status") &&
         makeTopic(commandTopic, sizeof(commandTopic), "command") &&
-        makeTopic(replyTopic, sizeof(replyTopic), "reply");
+        makeTopic(replyTopic, sizeof(replyTopic), "reply") &&
+        makeTopic(alertTestReplyTopic, sizeof(alertTestReplyTopic), "alert-test-result");
     snprintf(clientId, sizeof(clientId), "commission-%06x", ESP.getChipId());
     mqtt.setServer(MQTT_BROKER_HOST, MQTT_BROKER_PORT);
     mqtt.setCallback(command);
@@ -351,7 +409,7 @@ void loop() {
     updateRelay();
     updateIndicators();
     // Defer synchronous I/O during both the pulses and their short gaps.
-    if (relayOn || forecastBuzzer.active(millis())) {
+    if (relayOn || forecastBuzzer.active(millis()) || alertTest.active(millis())) {
         yield();
         return;
     }
@@ -361,8 +419,9 @@ void loop() {
         connect();
     }
     // MQTT can start a pattern in its callback.
-    if (forecastBuzzer.active(millis())) return;
-    if (millis() - lastSample >= sampleInterval) {
+    if (forecastBuzzer.active(millis()) || alertTest.active(millis())) return;
+    if (alertTestVisible || millis() - lastSample >= sampleInterval) {
+        alertTestVisible = false;
         lastSample = millis();
         sample();
     }

@@ -5,6 +5,7 @@
 #include "bmp280_sample.h"
 #include "rain_relay.h"
 #include "forecast_buzzer.h"
+#include "rain_alert_test.h"
 
 station::Reading reading(float temperature, int rain = 900) {
     station::Reading result;
@@ -165,6 +166,24 @@ void testForecastBuzzerTimingAndCancellation() {
     assert(!buzzer.buzzerOn(start + 180000));
 }
 
+void testManualRainAlertPatterns() {
+    station::RainAlertTest alert;
+    const uint32_t start = UINT32_MAX - 100;
+    assert(!alert.active(start));
+    alert.start(false, start);
+    for (uint32_t step = 0; step < 5; ++step) {
+        assert(alert.active(start + step * 250));
+        assert(alert.buzzerOn(start + step * 250) == (step % 2 == 0));
+    }
+    assert(!alert.active(start + 1250));
+    alert.start(true, 2000);
+    assert(alert.wet() && alert.buzzerOn(4999));
+    assert(!alert.buzzerOn(5000));
+    alert.start(true, 5100);
+    alert.cancel();
+    assert(!alert.buzzerOn(5100));
+}
+
 int main() {
     testMovingAverage();
     testInvalidSampleAndRecovery();
@@ -177,5 +196,6 @@ int main() {
     testBmpCompensationFromCapturedSample();
     testRainRelayPulseAndRearm();
     testForecastBuzzerTimingAndCancellation();
+    testManualRainAlertPatterns();
     puts("11 station logic tests passed");
 }
