@@ -3,6 +3,7 @@ from sqlalchemy import (
     Column, Integer, BigInteger, Numeric, String, DateTime,
     SmallInteger, Boolean, Text, Index, UniqueConstraint, desc
 )
+from sqlalchemy.dialects.postgresql import JSONB
 from app.db.session import Base
 
 
@@ -89,4 +90,40 @@ class ForecastTestPeriod(Base):
     device_id = Column(String(50), primary_key=True)
     starts_at = Column(DateTime(timezone=True), primary_key=True)
     ends_at = Column(DateTime(timezone=True), primary_key=True)
+
+
+class NotificationRecipient(Base):
+    __tablename__ = "notification_recipients"
+
+    email = Column(String(254), primary_key=True)
+
+
+class NotificationStationState(Base):
+    __tablename__ = "notification_station_state"
+
+    device_id = Column(String(50), primary_key=True)
+    rain_wet = Column(Boolean)
+    rain_sample_at = Column(DateTime(timezone=True))
+    forecast_sample_at = Column(DateTime(timezone=True))
+    forecast_notified = Column(Boolean, default=False, nullable=False)
+    last_forecast_notification_at = Column(DateTime(timezone=True))
+
+
+class NotificationDelivery(Base):
+    __tablename__ = "notification_deliveries"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    device_id = Column(String(50), nullable=False)
+    kind = Column(String(24), nullable=False)
+    channel = Column(String(8), nullable=False)
+    destination = Column(String(254), nullable=False)
+    subject = Column(String(160), nullable=False)
+    body = Column(Text, nullable=False)
+    presentation = Column(JSONB)
+    created_at = Column(DateTime(timezone=True), nullable=False)
+    next_attempt_at = Column(DateTime(timezone=True), nullable=False)
+    attempts = Column(SmallInteger, default=0, nullable=False)
+    status = Column(String(16), default="pending", nullable=False)
+    result_code = Column(String(64))
+    test_id = Column(String(32))
 

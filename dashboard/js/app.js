@@ -1264,6 +1264,161 @@ function initTwoWayControl() {
     $("btn-refresh-forecast").addEventListener("click", fetchForecast);
 }
 
+function renderNotificationRecipients(recipients, removeEmail) {
+    const rows = recipients.map(({ email, is_default }) => {
+        const row = document.createElement("li");
+        const label = document.createElement("span");
+        label.textContent = email;
+        if (is_default) {
+            const badge = document.createElement("small");
+            badge.textContent = "Mặc định";
+            row.append(label, badge);
+        } else {
+            const remove = document.createElement("button");
+            remove.type = "button";
+            remove.textContent = "Xóa";
+            remove.setAttribute("aria-label", `Xóa ${email}`);
+            remove.addEventListener("click", () => removeEmail(email, remove));
+            row.append(label, remove);
+        }
+        return row;
+    });
+    $("notification-recipients").replaceChildren(...rows);
+}
+
+function initNotifications() {
+    const access = $("notification-access");
+    const config = $("notification-config");
+    const password = $("notification-token");
+    const email = $("notification-email");
+    const addForm = $("notification-add");
+    const testButtons = [
+        [$("notification-send-test"), null],
+        [$("notification-test-forecast"), "forecast"],
+        [$("notification-test-wet"), "rain_detected"],
+    ];
+    let token = "";
+    let testing = false;
+    let testAvailable = false;
+
+    function updateTestButtons() {
+        for (const [button, kind] of testButtons) {
+            button.disabled = testing || (!kind && !testAvailable);
+        }
+    }
+
+    async function request(path, method = "GET", payload) {
+        const headers = { Authorization: `Bearer ${token}` };
+        if (payload) headers["Content-Type"] = "application/json";
+        const res = await fetch(`${CONFIG.API_BASE}/notifications${path}`, {
+            method, headers, cache: "no-store", body: payload ? JSON.stringify(payload) : undefined,
+        });
+        if (res.status === 204) return null;
+        const data = await res.json();
+        if (!res.ok) throw new HttpError(res.status, data.detail);
+        return data;
+    }
+
+    function showError(err, id = "notification-status") {
+        if (err instanceof HttpError && err.status === 401) {
+            token = "";
+            access.hidden = false;
+            config.hidden = true;
+            id = "notification-status";
+        }
+        setText(id, typeof err.detail === "string" ? err.detail : "Không thực hiện được. Hãy thử lại.");
+    }
+
+    async function refresh() {
+        const data = await request("");
+        renderNotificationRecipients(data.recipients, removeEmail);
+        setText("notification-channels", `Gmail ${data.channels.email ? "đã cấu hình" : "chưa cấu hình"} · Telegram ${data.channels.telegram ? "đã cấu hình" : "chưa cấu hình"}`);
+        testAvailable = data.channels.email || data.channels.telegram;
+        updateTestButtons();
+    }
+
+    async function changeRecipient(method, address) {
+        setText("notification-status", "Đang lưu…");
+        try {
+            await request("/recipients", method, { email: address });
+            await refresh();
+            setText("notification-status", method === "POST" ? "Đã thêm email nhận cảnh báo." : "Đã xóa email nhận cảnh báo.");
+            return true;
+        } catch (err) {
+            showError(err);
+            return false;
+        }
+    }
+
+    async function removeEmail(address, button) {
+        button.disabled = true;
+        await changeRecipient("DELETE", address);
+        button.disabled = false;
+    }
+
+    access.addEventListener("submit", async (event) => {
+        event.preventDefault();
+        const button = access.querySelector("button");
+        button.disabled = true;
+        token = password.value.trim();
+        try {
+            await refresh();
+            password.value = "";
+            access.hidden = true;
+            config.hidden = false;
+            email.focus();
+            setText("notification-status", "");
+        } catch (err) {
+            showError(err);
+        } finally {
+            button.disabled = false;
+        }
+    });
+
+    addForm.addEventListener("submit", async (event) => {
+        event.preventDefault();
+        const button = addForm.querySelector("button");
+        button.disabled = true;
+        if (await changeRecipient("POST", email.value)) email.value = "";
+        button.disabled = false;
+    });
+
+    async function sendTest(kind) {
+        testing = true;
+        updateTestButtons();
+        setText("notification-test-result", "Đang gửi tin thử…");
+        const labels = { accepted: "dịch vụ đã nhận", pending: "đang chờ gửi hoặc thử lại", sending: "đang gửi",
+            failed: "gửi thất bại", unconfirmed: "chưa xác nhận, hãy kiểm tra hộp thư hoặc Telegram",
+            expired: "đã hết thời gian gửi", cancelled: "đã hủy" };
+        try {
+            const { test_id } = await request("/test", "POST", kind ? { kind } : undefined);
+            for (let attempt = 0; attempt < 90; attempt++) {
+                const { deliveries } = await request(`/test/${test_id}`);
+                setText("notification-test-result", deliveries.map(({ channel, recipient, status, code }) => {
+                    if (channel === "station") {
+                        const station = { station_started: "đã bắt đầu cảnh báo thử", station_wet: "đang phát hiện mưa thật",
+                            station_busy: "đang chạy cảnh báo", station_no_reply: "chưa phản hồi, hãy kiểm tra kết nối và firmware",
+                            mqtt_offline: "backend chưa kết nối MQTT", mqtt_publish_failed: "gửi lệnh MQTT thất bại" };
+                        return `Trạm phần cứng · ${station[code] || labels[status]}`;
+                    }
+                    const destination = channel === "email" ? (recipient || "Gmail") : "Telegram";
+                    return `${destination} · ${labels[status]}${code && status === "failed" ? ` (${code})` : ""}`;
+                }).join("\n"));
+                if (deliveries.every(({ status }) => status !== "pending" && status !== "sending")) break;
+                await new Promise((resolve) => setTimeout(resolve, 2000));
+            }
+        } catch (err) {
+            showError(err, "notification-test-result");
+        } finally {
+            testing = false;
+            updateTestButtons();
+        }
+    }
+    for (const [button, kind] of testButtons) {
+        button.addEventListener("click", () => sendTest(kind));
+    }
+}
+
 // --- Khởi động ------------------------------------------------------------------
 
 document.addEventListener("DOMContentLoaded", () => {
@@ -1289,6 +1444,7 @@ document.addEventListener("DOMContentLoaded", () => {
         setInterval(fetchBenchmark, CONFIG.BENCHMARK_INTERVAL_MS);
     } else {
         initTwoWayControl();
+        initNotifications();
         initForecastEvaluation();
         loadHistory().then(fetchCurrent);
         loadThreshold().then(fetchForecast);

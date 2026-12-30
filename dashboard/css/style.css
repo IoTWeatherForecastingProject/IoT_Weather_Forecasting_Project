@@ -100,6 +100,23 @@ html[data-view=station] .station-section>.section-head{display:none}
   html[data-view=forecast] .rain-panel .rain-stat{grid-column:2;grid-row:1/3;padding:0;border:0}
   html[data-view=forecast] .rain-panel .rain-threshold{grid-column:3;grid-row:1/3;padding:0}
 }
+
+.notification-panel{grid-column:1/-1;margin-top:18px;padding-top:16px;border-top:1px solid var(--border);font-size:13px;color:#c6d7dc}
+.notification-panel summary{cursor:pointer;color:#d8edf2;font-weight:700}
+.notification-panel p{margin:12px 0 0;color:#9bb7c3}
+.notification-panel p:empty{display:none}
+.notification-panel ul{list-style:none;margin:12px 0;padding:0;max-width:560px}
+.notification-panel li{display:flex;align-items:center;gap:12px;justify-content:space-between;padding:8px 0;border-bottom:1px solid var(--border);overflow-wrap:anywhere}
+.notification-panel li small{color:var(--cyan);flex:none}
+.notification-form{margin-top:12px;max-width:560px}
+.notification-form label{display:block;margin-bottom:6px}
+.notification-form>div,.notification-test{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.notification-form input{flex:1;min-width:180px;padding:8px 10px;border:1px solid var(--border);border-radius:8px;background:#0c202c;color:#edf8fc}
+.notification-panel button{border:1px solid var(--border);border-radius:8px;padding:7px 10px;background:#153342;color:#d8edf2;font:inherit;cursor:pointer}
+.notification-panel button:hover:not(:disabled){border-color:var(--cyan)}
+.notification-panel button:disabled{opacity:.55;cursor:default}
+.notification-test{margin-top:12px;color:#9bb7c3}
+#notification-test-result{white-space:pre-line;overflow-wrap:anywhere}
 @media(max-width:900px){
   .header-inner{flex-wrap:wrap;gap:0 12px}
   .header-nav{display:flex;order:3;width:100%;justify-content:space-around;gap:8px;border-top:1px solid var(--border)}

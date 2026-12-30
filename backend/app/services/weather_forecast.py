@@ -12,6 +12,7 @@ from app.db.models import WeatherMeasurement
 from app.services.alert_service import AlertService
 from app.services.forecast_client import ForecastClient
 from app.services.forecast_evaluation import record_station_forecast
+from app.services.notifications import observe_forecast
 from app.ingestion.validation import usable_measurement
 from app.services.rain_threshold import resolve_rain_threshold
 
@@ -77,6 +78,9 @@ def build_forecast(db: Session, device_id=None, mqtt_client=None, now=None) -> d
         history_span_minutes=round((valid_records[-1].timestamp - valid_records[0].timestamp).total_seconds() / 60, 2),
         history_measurements=len(valid_records), rain_alert_threshold=threshold,
     )
+    measured_at = valid_records[-1].timestamp
+    if measured_at.tzinfo is None:
+        measured_at = measured_at.replace(tzinfo=timezone.utc)
     if station_model:
         record_station_forecast(db, forecast)
         available = [h for h in (30, 10, 60)
@@ -94,20 +98,20 @@ def build_forecast(db: Session, device_id=None, mqtt_client=None, now=None) -> d
                     device_id=device_id, rain_probability=probability,
                     horizon_minutes=horizon, mqtt_client=mqtt_client, threshold=threshold,
                 )
+            observe_forecast(device_id, probability, threshold, horizon, now, measured_at)
             publish_forecast(mqtt_client, device_id, horizon, forecast,
                              threshold_reached=forecast["alert_triggered"])
         return forecast
 
-    measured_at = records[-1].timestamp
-    if measured_at.tzinfo is None:
-        measured_at = measured_at.replace(tzinfo=timezone.utc)
     if (now - measured_at).total_seconds() <= settings.ALERT_MAX_DATA_AGE_SECONDS:
         # Preserve the existing +30m preference when probabilities are tied.
         horizon = max((30, 10, 60), key=lambda h: forecast[f"plus_{h}m"]["rain_probability"])
+        probability = forecast[f"plus_{horizon}m"]["rain_probability"]
         AlertService.evaluate_and_trigger(
-            device_id=device_id, rain_probability=forecast[f"plus_{horizon}m"]["rain_probability"],
+            device_id=device_id, rain_probability=probability,
             horizon_minutes=horizon, mqtt_client=mqtt_client, threshold=threshold,
         )
+        observe_forecast(device_id, probability, threshold, horizon, now, measured_at)
         publish_forecast(mqtt_client, device_id, horizon, forecast,
                          threshold_reached=forecast["alert_triggered"])
     else:

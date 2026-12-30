@@ -131,10 +131,9 @@ Các bài kiểm thử hợp đồng BE-05 dùng DB SQLite riêng, không sửa 
 - Chỉ phát lệnh từ mẫu mới trong **120 giây** gần nhất. Vẫn có thể xem dự báo từ lịch sử cũ hơn trong cửa sổ 120 phút, nhưng không kích hoạt ngoại vi từ dữ liệu đó. `/api/health` có `alert_monitor_running` để kiểm tra tác vụ.
 - Topic mặc định là `weather/{device_id}/alert`, thay `{device_id}` bằng đúng mã trạm. Cấu hình cũ `weather/station01/alert` được nhận diện như mẫu mặc định để không gửi nhầm cảnh báo trạm mô phỏng tới `station01`. Topic tùy chỉnh khác vẫn được giữ nguyên; có thể dùng `{device_id}` trong mẫu tùy chỉnh.
 - Gửi QoS 1, **không retained**. `mqtt_sent=true` chỉ sau khi nhận PUBACK trong thời gian chờ; publish bị từ chối, mất kết nối hoặc hết thời gian đều ghi false. PUBACK chứng minh broker đã nhận, chưa chứng minh còi/relay vật lý đã chạy.
-- Cooldown mặc định **180 giây theo từng trạm và từng kênh**. API và tác vụ nền không thể đồng thời phát hai lệnh cho cùng trạm. Kênh thất bại được thử lại mà không gửi lặp kênh đã thành công. Các lần bị cooldown không tạo log cảnh báo mới.
-- `alert_logs.notes` ghi trạng thái kênh (`acknowledged`, `failed`, `unavailable`, `cooldown`, `disabled`). `alert_triggered` trong forecast là quyết định theo xác suất/ngưỡng, không phải biên nhận gửi thành công.
+- Lệnh MQTT có cooldown mặc định **180 giây theo từng trạm** và chỉ bắt đầu tính sau khi broker xác nhận. API và tác vụ nền không thể đồng thời phát hai lệnh MQTT cho cùng trạm trong một tiến trình.
+- `alert_logs.notes` ghi kết quả lệnh MQTT (`acknowledged`, `failed`, `unavailable`). `alert_triggered` trong forecast cho biết xác suất đã đạt ngưỡng. Kết quả Gmail và Telegram nằm trong `notification_deliveries`.
 - Banner Dashboard dùng `rain_alert_threshold` trong chính response dự báo để tránh hiển thị ngưỡng cũ của trình duyệt. Banner chỉ báo xác suất đạt ngưỡng; không khẳng định còi đã chạy hoặc thông báo đã gửi.
-- Telegram chỉ chạy khi được bật và có token/chat ID. Kiểm tra cả HTTP status và trường `ok` của Telegram; lỗi HTTP không ghi token vào log. Các bài test tự động dùng mock, không gửi tin thật.
 
 Cấu hình trong `.env` (file mẫu đã cập nhật):
 
@@ -154,6 +153,23 @@ Kiểm thử ACK, cooldown, mất kết nối, thử lại, không chặn event 
 ```powershell
 & .venv/Scripts/python.exe -m pytest -q tests/test_alerts.py tests/test_forecast_monitor.py tests/test_forecast.py
 ```
+
+### Cấu hình Gmail và Telegram
+
+Thiết lập trong `backend/.env` khi chạy backend từ thư mục `backend`. Các kênh có thể bật lần lượt. Khởi động lại backend sau khi lưu để áp dụng cấu hình và chạy migration thông báo. Cần Internet khi gửi thông báo. Firmware dùng dữ liệu MQTT hiện có.
+
+1. Đăng nhập Gmail bằng `lequocban2005@gmail.com`, bật xác minh hai bước và tạo [mật khẩu ứng dụng Google](https://support.google.com/accounts/answer/185833). Điền `GMAIL_APP_PASSWORD`, rồi đặt `ENABLE_EMAIL_NOTIFICATIONS=true`. Backend dùng SMTP Gmail cổng 587 với STARTTLS. `n23dccn140@student.ptithcm.edu.vn` luôn nằm trong danh sách địa chỉ nhận.
+2. Nhắn `/newbot` cho [@BotFather](https://t.me/BotFather) và lấy token của bot riêng. Trong `backend`, chạy `& .\.venv\Scripts\python.exe -m scripts.pair_telegram`. Dán token vào dòng nhập ẩn. Mở liên kết chương trình in ra bằng tài khoản Telegram nhận cảnh báo và bấm **Start**. Điền `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID` mà chương trình in ra và `ENABLE_TELEGRAM_NOTIFICATIONS=true`. [Cách thiết lập bot Telegram](https://core.telegram.org/bots#how-do-i-create-a-bot)
+3. Tạo mã quản lý bằng `& .\.venv\Scripts\python.exe -c "import secrets; print(secrets.token_urlsafe(32))"` và điền vào `NOTIFICATION_ADMIN_TOKEN`. Giữ các mật khẩu, token và mã này trong `.env` trên máy chạy backend. Với dashboard truy cập từ xa, dùng HTTPS.
+4. Mở tab **Dự báo → Cảnh báo mưa → Email và Telegram nhận cảnh báo**, nhập mã quản lý rồi bấm **Mở cài đặt**. Dùng **Thêm email** hoặc **Xóa** để quản lý địa chỉ bổ sung. Dùng **Gửi thử** để gửi một lượt đến toàn bộ email trong danh sách và Telegram đã cấu hình. Dashboard hiển thị kết quả theo từng địa chỉ. **Dịch vụ đã nhận** là xác nhận từ Gmail hoặc Telegram. Kiểm tra hộp thư đến, thư rác và cuộc trò chuyện của bot để xác nhận đã nhận thật.
+
+Thông báo chỉ theo dõi `NOTIFICATION_DEVICE_ID` (mặc định `station01`). Dự báo tại trạm gửi một lần khi đạt ngưỡng, chờ xuống dưới ngưỡng trước khi báo đợt mới và áp dụng khoảng cách tối thiểu `ALERT_COOLDOWN_SECONDS`. Cảnh báo phát hiện mưa gửi sau khi nhận được mẫu mới chuyển từ khô sang ướt. Mẫu đầu tiên dùng để ghi nhận trạng thái ban đầu. Bản tin MQTT retained, mẫu cũ và các trạm khác không tạo cảnh báo phát hiện mưa.
+
+Gmail gửi mẫu HTML cùng bản văn bản thuần và logo đính kèm nội tuyến. Telegram gửi ảnh thẻ cùng chú thích có đủ số liệu. Khi thiếu font để dựng ảnh, Telegram gửi chú thích dưới dạng tin nhắn. Backend dùng Arial trên Windows hoặc DejaVu Sans trên Linux. Dockerfile đã cài `fonts-dejavu-core` cho bản Linux.
+
+Hai nút **Gửi thử cảnh báo sắp mưa** và **Gửi thử cảnh báo cảm biến ướt** gửi mẫu có nhãn `[Mẫu thử]` qua hai kênh trên và gửi lệnh thử đến `NOTIFICATION_DEVICE_ID` qua MQTT. Cần nạp firmware `esp8266_station_do` có hỗ trợ lệnh này. Trạm phản hồi khi bắt đầu chạy cảnh báo thử. Lượt thử không tạo số đo hay sự kiện mưa thật. Chờ 30 giây giữa các lượt gửi thử.
+
+Gmail và Telegram xử lý qua hàng đợi PostgreSQL. Lỗi tạm thời có thể thử lại tối đa hai lần trong thời hạn gửi. Khi không xác định được dịch vụ đã nhận chưa, kết quả hiển thị `unconfirmed` để tránh gửi lặp sau khi kết nối hoặc tiến trình bị gián đoạn. Chạy `python -m pytest -q tests/test_notifications.py tests/test_notification_channels.py` từ `backend` với PostgreSQL đang chạy để kiểm thử mà không gửi tin thật.
 
 ---
 
