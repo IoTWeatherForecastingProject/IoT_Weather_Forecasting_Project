@@ -1,7 +1,7 @@
 import os
 from typing import Literal
 from pydantic_settings import BaseSettings, SettingsConfigDict
-from pydantic import Field
+from pydantic import Field, SecretStr
 
 
 class Settings(BaseSettings):
@@ -48,6 +48,10 @@ class Settings(BaseSettings):
     TELEGRAM_BOT_TOKEN: str = ""
     TELEGRAM_CHAT_ID: str = ""
     ENABLE_TELEGRAM_NOTIFICATIONS: bool = False
+    ENABLE_EMAIL_NOTIFICATIONS: bool = False
+    GMAIL_APP_PASSWORD: SecretStr = SecretStr("")
+    NOTIFICATION_ADMIN_TOKEN: SecretStr = SecretStr("")
+    NOTIFICATION_DEVICE_ID: str = "station01"
 
     model_config = SettingsConfigDict(
         env_file=".env",

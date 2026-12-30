@@ -7,6 +7,7 @@ WORKDIR /app/backend
 # libgomp is required by the delivered XGBoost CPU inference runtime.
 RUN apt-get update && apt-get install -y --no-install-recommends \
     libgomp1 \
+    fonts-dejavu-core \
     curl \
     && rm -rf /var/lib/apt/lists/*
 
